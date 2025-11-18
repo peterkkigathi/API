@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: gemini-api
+data:
+  DB_PORT: "3306"
+  DB_USER: "geminiadmin"
+  DB_NAME: "contextalarm"
+  REDIS_PORT: "6380"
+  PORT: "9090"
+  GEMINI_MODEL: "gemini-1.5-flash"
+  TWILIO_PHONE_NUMBER: "+12313105343"
+  STRIPE_PUBLISHABLE_KEY: "pk_test_51RxuiZ2Mc4cBwBZsZ9M1WBLm3Q6FYhhIMYoYOlmgfoIXi39GgxvxKSuDqr2nKfizak0BjC4sFM8HwHwDM3DeIfv400mNXnmiPu"
+  STRIPE_PRO_PLAN_PRICE_ID: "price_1Rxuue2Mc4cBwBZsFiDpRC5L"
+  GIN_MODE: "release"

@@ -1,0 +1,77 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// TestFunction has intentional bugs for Bugbot to find
+func TestBugbotFunction(input string) (string, error) {
+	// Bug 1: Unused variable
+	unusedVar := "this variable is never used"
+
+	// Bug 2: Inefficient string concatenation in loop
+	result := ""
+	for i := 0; i < 100; i++ {
+		result = result + input // Should use strings.Builder
+	}
+
+	// Bug 3: Potential nil pointer dereference
+	var ptr *string
+	fmt.Println(*ptr) // Will panic!
+
+	// Bug 4: Ignoring error return value
+	processData(input)
+
+	// Bug 5: Using time.Sleep in production code (code smell)
+	time.Sleep(5 * time.Second)
+
+	// Bug 6: Shadowing variable
+	input := strings.ToUpper(input)
+
+	return result, nil
+}
+
+// Helper function that returns an error
+func processData(data string) error {
+	if data == "" {
+		return fmt.Errorf("data is empty")
+	}
+	return nil
+}
+
+// Bug 7: Function that doesn't handle errors properly
+func DangerousFunction() {
+	// Bug 8: Potential resource leak - no defer for cleanup
+	file, err := openFile("test.txt")
+	if err != nil {
+		return
+	}
+	// Missing: defer file.Close()
+
+	// Bug 9: Comparing errors with == instead of errors.Is
+	if err == fmt.Errorf("some error") {
+		fmt.Println("Error occurred")
+	}
+}
+
+// Mock function for demonstration
+func openFile(name string) (interface{}, error) {
+	return nil, nil
+}
+
+// Bug 10: Exported function without documentation comment
+func ExportedFunctionWithoutDocs(param int) int {
+	// Bug 11: Magic number without explanation
+	return param * 42
+}
+
+// Bug 12: Inefficient map iteration
+func ProcessMap(data map[string]int) {
+	for k, _ := range data {
+		// Bug 13: Looking up value again instead of using it from range
+		value := data[k]
+		fmt.Println(value)
+	}
+}

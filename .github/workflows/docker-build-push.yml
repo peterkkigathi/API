@@ -1,0 +1,221 @@
+name: Build and Deploy to Azure Container Apps
+
+on:
+  push:
+    branches: [ main, develop, test-bugbot ]
+  pull_request:
+    branches: [ main ]
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: clod1-cloudweave/api
+  CONTAINER_APP_NAME: contextalarm-api
+  RESOURCE_GROUP: CLOD1-Subman
+  CONTAINER_APP_ENV: contextalarm-env
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.23.4'
+        cache: true
+
+    - name: Download dependencies
+      run: go mod download
+
+    - name: Verify dependencies
+      run: go mod verify
+
+    - name: Run go vet
+      run: go vet -mod=mod ./...
+
+    - name: Run tests
+      run: go test -mod=mod -v -race -coverprofile=coverage.out -covermode=atomic ./...
+      continue-on-error: true
+
+    - name: Upload coverage reports
+      uses: codecov/codecov-action@v4
+      if: always()
+      with:
+        file: ./coverage.out
+        flags: unittests
+        name: codecov-umbrella
+        fail_ci_if_error: false
+        token: ${{ secrets.CODECOV_TOKEN }}
+
+    - name: Display coverage summary
+      if: always()
+      run: go tool cover -func=coverage.out || echo "No coveragee data available"
+
+  build-and-push:
+    needs: test
+    if: always() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Log in to Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GHCR_TOKEN }}
+
+    - name: Extract metadata
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        tags: |
+          type=raw,value=main
+          type=raw,value=latest
+          type=sha,prefix=main-
+
+    - name: Build and push Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        platforms: linux/amd64
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    outputs:
+      image-tag: ${{ steps.meta.outputs.tags }}
+
+  deploy-to-container-apps:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Azure Login
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: Configure Registry Access
+      run: |
+        echo "🔐 Configuring GHCR dsd credentials..."
+        
+        az containerapp registry set \
+          --name ${{ env.CONTAINER_APP_NAME }} \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --server ghcr.io \
+          --username ${{ github.actor }} \
+          --password ${{ secrets.GHCR_TOKEN }}
+        
+        echo "✅ Registry configured!"
+
+    - name: Deploy New Revision to Container App
+      run: |
+        echo "🚀 Deploying new revision to Azure Container Apps..."
+        
+        # Create a new revision with timestamp suffix
+        REVISION_SUFFIX="rev-$(date +%s)"
+        
+        az containerapp update \
+          --name ${{ env.CONTAINER_APP_NAME }} \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --image ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest \
+          --revision-suffix $REVISION_SUFFIX \
+          --set-env-vars \
+            DB_HOST="${{ secrets.DB_HOST }}" \
+            DB_PORT="${{ secrets.DB_PORT }}" \
+            DB_USER="${{ secrets.DB_USER }}" \
+            DB_PASSWORD="${{ secrets.DB_PASSWORD }}" \
+            DB_NAME="${{ secrets.DB_NAME }}" \
+            REDIS_HOST="${{ secrets.REDIS_HOST }}" \
+            REDIS_PORT="${{ secrets.REDIS_PORT }}" \
+            REDIS_PASSWORD="${{ secrets.REDIS_PASSWORD }}" \
+            JWT_SECRET="${{ secrets.JWT_SECRET }}" \
+            GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}" \
+            GEMINI_MODEL="${{ secrets.GEMINI_MODEL }}" \
+            GOOGLE_CLIENT_ID="${{ secrets.GOOGLE_CLIENT_ID }}" \
+            GOOGLE_CLIENT_SECRET="${{ secrets.GOOGLE_CLIENT_SECRET }}" \
+            TWILIO_ACCOUNT_SID="${{ secrets.TWILIO_ACCOUNT_SID }}" \
+            TWILIO_AUTH_TOKEN="${{ secrets.TWILIO_AUTH_TOKEN }}" \
+            TWILIO_PHONE_NUMBER="${{ secrets.TWILIO_PHONE_NUMBER }}" \
+            STRIPE_SECRET_KEY="${{ secrets.STRIPE_SECRET_KEY }}" \
+            STRIPE_PUBLISHABLE_KEY="${{ secrets.STRIPE_PUBLISHABLE_KEY }}" \
+            STRIPE_WEBHOOK_SECRET="${{ secrets.STRIPE_WEBHOOK_SECRET }}" \
+            STRIPE_PRO_PLAN_PRICE_ID="${{ secrets.STRIPE_PRO_PLAN_PRICE_ID }}" \
+            AZURE_STORAGE_ACCOUNT_NAME="${{ secrets.AZURE_STORAGE_ACCOUNT_NAME }}" \
+            AZURE_STORAGE_ACCOUNT_KEY="${{ secrets.AZURE_STORAGE_ACCOUNT_KEY }}" \
+            AZURE_QUEUE_NAME="${{ secrets.AZURE_QUEUE_NAME }}" \
+          --cpu 0.25 \
+          --memory 0.5Gi \
+          --min-replicas 0 \
+          --max-replicas 3
+        
+        echo "✅ New revision created: $REVISION_SUFFIX"
+        
+        # Ensure ingress is configured correctly with port 9090
+        echo "🌐 Configuring ingress on port 9090..."
+        az containerapp ingress update \
+          --name ${{ env.CONTAINER_APP_NAME }} \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --target-port 9090 \
+          --type external
+        
+        echo "✅ Deployment completed with ingress on port 9090!"
+        
+        # Deactivate old revisions (keep only the latest)
+        echo "🧹 Cleaning up old revisions..."
+        OLD_REVISIONS=$(az containerapp revision list \
+          --name ${{ env.CONTAINER_APP_NAME }} \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --query "[?properties.trafficWeight==\`0\` && properties.active==\`true\`].name" -o tsv)
+        
+        if [ ! -z "$OLD_REVISIONS" ]; then
+          for REVISION in $OLD_REVISIONS; do
+            echo "Deactivating revision: $REVISION"
+            az containerapp revision deactivate \
+              --name ${{ env.CONTAINER_APP_NAME }} \
+              --resource-group ${{ env.RESOURCE_GROUP }} \
+              --revision $REVISION || true
+          done
+          echo "✅ Old revisions cleaned up!"
+        else
+          echo "No old revisions to clean up"
+        fi
+
+    - name: Get App URL
+      run: |
+        echo "=== CONTAINER APP INFO ==="
+        APP_URL=$(az containerapp show \
+          --name ${{ env.CONTAINER_APP_NAME }} \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --query properties.configuration.ingress.fqdn -o tsv)
+        
+        echo "🌐 Application URL: https://$APP_URL"
+        echo ""
+        echo "=== DEPLOYMENT STATUS ==="
+        az containerapp revision list \
+          --name ${{ env.CONTAINER_APP_NAME }} \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --query "[].{Name:name, Active:properties.active, Created:properties.createdTime, Traffic:properties.trafficWeight}" \
+          --output table

@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gemini-api-ingress
+  namespace: gemini-api
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    # Updated for subman.online frontend
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - api.subman.online
+    secretName: api-subman-online-tls
+  rules:
+  - host: api.subman.online
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: gemini-api-service
+            port:
+              number: 80

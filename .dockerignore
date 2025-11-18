@@ -1,0 +1,11 @@
+.git
+.gitignore
+**/*.log
+contextalarm.log
+server.log
+newsx.log
+*.env
+terraform.tfstate
+NEXO
+node_modules
+

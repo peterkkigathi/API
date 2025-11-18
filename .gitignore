@@ -1,0 +1,95 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+contextalarm
+context-alarm-api
+app
+test_build
+test-build
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool, specifically when used with LiteIDE
+*.out
+
+# Dependency directories (remove the comment below to include it)
+vendor/
+
+# Go workspace file
+go.work
+
+# Environment variables
+.env
+.env.local
+.env.production
+.env.development
+
+# Log files
+*.log
+contextalarm.log
+server.log
+newsx.log
+
+# Temporary files
+*.tmp
+*.temp
+*.tar
+*.gz
+*.zip
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Terraform files
+*.tfstate
+*.tfstate.*
+terraform.tfstate
+.terraform/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+
+# Custom project files
+NEXO
+node_modules/
+
+# Configuration files with sensitive data
+config.json
+secrets.json
+
+
+# Azure credentials and secrets
+azure_credentials.json
+*credentials*.json
+*.pem
+*.key
+*.secret
+
+# Backup files with potential sensitive data
+*backup*.json
+
+
+# Ignore Azure access keys in docs
+AZURE_QUEUE_INTEGRATION.md
+AZURE_QUEUE_SETUP_COMPLETE.md
+QUEUE_API_READY.md

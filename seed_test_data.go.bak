@@ -1,0 +1,181 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	// Load environment variables
+	err := godotenv.Load(".env")
+	if err != nil {
+		log.Printf("Warning: Could not load .env file: %v", err)
+	}
+
+	// Get database connection details
+	dbHost := os.Getenv("DB_HOST")
+	dbPort := os.Getenv("DB_PORT")
+	dbUser := os.Getenv("DB_USER")
+	dbPassword := os.Getenv("DB_PASSWORD")
+	dbName := os.Getenv("DB_NAME")
+
+	// Create connection string
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
+		dbUser, dbPassword, dbHost, dbPort, dbName)
+
+	// Connect to database
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		log.Fatalf("Failed to connect to database: %v", err)
+	}
+	defer db.Close()
+
+	// Test connection
+	err = db.Ping()
+	if err != nil {
+		log.Fatalf("Failed to ping database: %v", err)
+	}
+
+	fmt.Println("✅ Database connection successful!")
+
+	// Clear existing test data
+	_, err = db.Exec("DELETE FROM personal_subscriptions WHERE user_email = 'test@example.com'")
+	if err != nil {
+		log.Printf("Warning: Could not clear existing test data: %v", err)
+	}
+
+	// Sample subscription data
+	subscriptions := []struct {
+		userEmail        string
+		subscriptionName string
+		provider         string
+		monthlyCost      float64
+		billingCycle     string
+		nextBillingDate  string
+		status           string
+		description      string
+	}{
+		{
+			userEmail:        "test@example.com",
+			subscriptionName: "Netflix Premium",
+			provider:         "Netflix",
+			monthlyCost:      15.99,
+			billingCycle:     "monthly",
+			nextBillingDate:  "2024-03-15",
+			status:           "active",
+			description:      "4K streaming plan with multiple screens",
+		},
+		{
+			userEmail:        "test@example.com",
+			subscriptionName: "Spotify Premium",
+			provider:         "Spotify",
+			monthlyCost:      9.99,
+			billingCycle:     "monthly",
+			nextBillingDate:  "2024-03-10",
+			status:           "active",
+			description:      "Music streaming with offline downloads",
+		},
+		{
+			userEmail:        "test@example.com",
+			subscriptionName: "ChatGPT Pro",
+			provider:         "OpenAI",
+			monthlyCost:      20.00,
+			billingCycle:     "monthly",
+			nextBillingDate:  "2024-03-20",
+			status:           "active",
+			description:      "AI assistant with GPT-4 access",
+		},
+		{
+			userEmail:        "test@example.com",
+			subscriptionName: "Adobe Creative Cloud",
+			provider:         "Adobe",
+			monthlyCost:      52.99,
+			billingCycle:     "monthly",
+			nextBillingDate:  "2024-03-25",
+			status:           "active",
+			description:      "Full creative suite including Photoshop, Illustrator, etc.",
+		},
+		{
+			userEmail:        "test@example.com",
+			subscriptionName: "GitHub Pro",
+			provider:         "GitHub",
+			monthlyCost:      4.00,
+			billingCycle:     "monthly",
+			nextBillingDate:  "2024-03-05",
+			status:           "paused",
+			description:      "Private repositories and advanced features",
+		},
+		{
+			userEmail:        "test@example.com",
+			subscriptionName: "Disney+ Bundle",
+			provider:         "Disney",
+			monthlyCost:      13.99,
+			billingCycle:     "monthly",
+			nextBillingDate:  "2024-03-12",
+			status:           "active",
+			description:      "Disney+, Hulu, and ESPN+ bundle",
+		},
+	}
+
+	// Insert sample data
+	query := `
+		INSERT INTO personal_subscriptions 
+		(user_email, subscription_name, provider, monthly_cost, billing_cycle, next_billing_date, status, description, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+
+	now := time.Now()
+	insertedCount := 0
+
+	for _, sub := range subscriptions {
+		_, err := db.Exec(query,
+			sub.userEmail,
+			sub.subscriptionName,
+			sub.provider,
+			sub.monthlyCost,
+			sub.billingCycle,
+			sub.nextBillingDate,
+			sub.status,
+			sub.description,
+			now,
+			now,
+		)
+
+		if err != nil {
+			log.Printf("❌ Failed to insert %s: %v", sub.subscriptionName, err)
+		} else {
+			fmt.Printf("✅ Inserted: %s (%s) - $%.2f/month\n", sub.subscriptionName, sub.provider, sub.monthlyCost)
+			insertedCount++
+		}
+	}
+
+	fmt.Printf("\n🎉 Successfully inserted %d sample subscriptions!\n", insertedCount)
+
+	// Show summary
+	var totalCost float64
+	var activeCount int
+	err = db.QueryRow(`
+		SELECT COUNT(*) as active_count, COALESCE(SUM(monthly_cost), 0) as total_cost 
+		FROM personal_subscriptions 
+		WHERE user_email = 'test@example.com' AND status = 'active'
+	`).Scan(&activeCount, &totalCost)
+
+	if err != nil {
+		log.Printf("Warning: Could not calculate summary: %v", err)
+	} else {
+		fmt.Printf("📊 Summary for test@example.com:\n")
+		fmt.Printf("   - Active subscriptions: %d\n", activeCount)
+		fmt.Printf("   - Total monthly cost: $%.2f\n", totalCost)
+	}
+
+	fmt.Println("\n🚀 You can now test the subscription functionality!")
+	fmt.Println("   1. Go to http://localhost:3000/dev-login")
+	fmt.Println("   2. Login with test@example.com")
+	fmt.Println("   3. Navigate to /subscriptions to see the data")
+}

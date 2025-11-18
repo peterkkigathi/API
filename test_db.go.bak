@@ -1,0 +1,94 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+
+	_ "github.com/go-sql-driver/mysql"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	// Load environment variables
+	err := godotenv.Load(".env")
+	if err != nil {
+		log.Printf("Warning: Could not load .env file: %v", err)
+	}
+
+	// Get database connection details
+	dbHost := os.Getenv("DB_HOST")
+	dbPort := os.Getenv("DB_PORT")
+	dbUser := os.Getenv("DB_USER")
+	dbPassword := os.Getenv("DB_PASSWORD")
+	dbName := os.Getenv("DB_NAME")
+
+	// Create connection string
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
+		dbUser, dbPassword, dbHost, dbPort, dbName)
+
+	// Connect to database
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		log.Fatalf("Failed to connect to database: %v", err)
+	}
+	defer db.Close()
+
+	// Test connection
+	err = db.Ping()
+	if err != nil {
+		log.Fatalf("Failed to ping database: %v", err)
+	}
+
+	fmt.Println("✅ Database connection successful!")
+
+	// Check if personal_subscriptions table exists
+	var tableName string
+	query := "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'personal_subscriptions'"
+	err = db.QueryRow(query, dbName).Scan(&tableName)
+	
+	if err == sql.ErrNoRows {
+		fmt.Println("❌ personal_subscriptions table does NOT exist")
+		fmt.Println("📝 Run the setup script to create the table:")
+		fmt.Println("   mysql -h", dbHost, "-u", dbUser, "-p", dbName, "< setup_personal_subscriptions.sql")
+	} else if err != nil {
+		log.Printf("Error checking table: %v", err)
+	} else {
+		fmt.Println("✅ personal_subscriptions table exists!")
+		
+		// Check table structure
+		rows, err := db.Query("DESCRIBE personal_subscriptions")
+		if err != nil {
+			log.Printf("Error describing table: %v", err)
+		} else {
+			fmt.Println("\n📋 Table structure:")
+			fmt.Printf("%-20s %-15s %-10s %-5s %-10s %-10s\n", "Field", "Type", "Null", "Key", "Default", "Extra")
+			fmt.Println(strings.Repeat("-", 80))
+			
+			for rows.Next() {
+				var field, fieldType, null, key, defaultVal, extra sql.NullString
+				err := rows.Scan(&field, &fieldType, &null, &key, &defaultVal, &extra)
+				if err != nil {
+					log.Printf("Error scanning row: %v", err)
+					continue
+				}
+				
+				fmt.Printf("%-20s %-15s %-10s %-5s %-10s %-10s\n", 
+					field.String, fieldType.String, null.String, key.String, 
+					defaultVal.String, extra.String)
+			}
+			rows.Close()
+		}
+		
+		// Check if there are any records
+		var count int
+		err = db.QueryRow("SELECT COUNT(*) FROM personal_subscriptions").Scan(&count)
+		if err != nil {
+			log.Printf("Error counting records: %v", err)
+		} else {
+			fmt.Printf("\n📊 Records in table: %d\n", count)
+		}
+	}
+}

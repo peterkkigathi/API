@@ -1,0 +1,164 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/nipunapamuditha/contextalarm/gemini"
+)
+
+func TestGeminiChatHandler_HandleSubscriptionChat(t *testing.T) {
+	// Set Gin to test mode
+	gin.SetMode(gin.TestMode)
+
+	// Create a test router
+	router := gin.New()
+
+	// Mock authentication middleware that sets userEmail
+	router.Use(func(c *gin.Context) {
+		c.Set("userEmail", "test@example.com")
+		c.Next()
+	})
+
+	// Note: This test requires a valid GEMINI_API_KEY environment variable
+	// For CI/CD, you might want to skip this test or use a mock
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Create handler (this will fail if GEMINI_API_KEY is not set)
+	handler, err := NewGeminiChatHandler(nil) // Using nil DB for this test
+	if err != nil {
+		t.Skipf("Skipping test due to Gemini service initialization error: %v", err)
+	}
+	defer handler.Close()
+
+	// Add the route
+	router.POST("/chat/gemini", handler.HandleSubscriptionChat)
+
+	// Test request
+	requestBody := gemini.SubscriptionChatRequest{
+		Message: "Hello, I want to know about my subscriptions",
+		UserID:  "", // Will be set by middleware
+	}
+
+	jsonBody, _ := json.Marshal(requestBody)
+
+	// Create request
+	req, _ := http.NewRequest("POST", "/chat/gemini", bytes.NewBuffer(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	// Create response recorder
+	w := httptest.NewRecorder()
+
+	// Perform request
+	router.ServeHTTP(w, req)
+
+	// Check response status
+	if w.Code != http.StatusOK {
+		t.Errorf("Expected status code %d, got %d", http.StatusOK, w.Code)
+		t.Logf("Response body: %s", w.Body.String())
+	}
+
+	// Parse response
+	var response gemini.SubscriptionChatResponse
+	err = json.Unmarshal(w.Body.Bytes(), &response)
+	if err != nil {
+		t.Fatalf("Failed to parse response: %v", err)
+	}
+
+	// Verify response structure
+	if response.Response == "" {
+		t.Error("Expected response to contain a message")
+	}
+
+	if !response.Success {
+		t.Error("Expected success to be true")
+	}
+
+	t.Logf("Response: %s", response.Response)
+}
+
+func TestGeminiChatHandler_HandleSubscriptionChat_Unauthenticated(t *testing.T) {
+	// Set Gin to test mode
+	gin.SetMode(gin.TestMode)
+
+	// Create a test router without authentication
+	router := gin.New()
+
+	// Create handler
+	handler, err := NewGeminiChatHandler(nil)
+	if err != nil {
+		t.Skipf("Skipping test due to Gemini service initialization error: %v", err)
+	}
+	defer handler.Close()
+
+	// Add the route
+	router.POST("/chat/gemini", handler.HandleSubscriptionChat)
+
+	// Test request
+	requestBody := gemini.SubscriptionChatRequest{
+		Message: "Hello",
+		UserID:  "test@example.com",
+	}
+
+	jsonBody, _ := json.Marshal(requestBody)
+
+	// Create request
+	req, _ := http.NewRequest("POST", "/chat/gemini", bytes.NewBuffer(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	// Create response recorder
+	w := httptest.NewRecorder()
+
+	// Perform request
+	router.ServeHTTP(w, req)
+
+	// Check response status - should be unauthorized
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("Expected status code %d, got %d", http.StatusUnauthorized, w.Code)
+	}
+}
+
+func TestGeminiChatHandler_HandleSubscriptionChat_InvalidJSON(t *testing.T) {
+	// Set Gin to test mode
+	gin.SetMode(gin.TestMode)
+
+	// Create a test router
+	router := gin.New()
+
+	// Mock authentication middleware
+	router.Use(func(c *gin.Context) {
+		c.Set("userEmail", "test@example.com")
+		c.Next()
+	})
+
+	// Create handler
+	handler, err := NewGeminiChatHandler(nil)
+	if err != nil {
+		t.Skipf("Skipping test due to Gemini service initialization error: %v", err)
+	}
+	defer handler.Close()
+
+	// Add the route
+	router.POST("/chat/gemini", handler.HandleSubscriptionChat)
+
+	// Create request with invalid JSON
+	req, _ := http.NewRequest("POST", "/chat/gemini", bytes.NewBuffer([]byte("invalid json")))
+	req.Header.Set("Content-Type", "application/json")
+
+	// Create response recorder
+	w := httptest.NewRecorder()
+
+	// Perform request
+	router.ServeHTTP(w, req)
+
+	// Check response status - should be bad request
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("Expected status code %d, got %d", http.StatusBadRequest, w.Code)
+	}
+}
